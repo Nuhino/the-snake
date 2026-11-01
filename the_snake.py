@@ -1,5 +1,6 @@
 from pathlib import Path
 from random import randint
+import sys
 
 import pygame
 
@@ -73,8 +74,8 @@ clock = pygame.time.Clock()
 class GameObject:
     """Базовый класс для всех игровых объектов."""
 
-    def __init__(self, body_color=None):
-        self.position = SCREEN_CENTER
+    def __init__(self, body_color=None, position=SCREEN_CENTER):
+        self.position = position
         self.body_color = body_color
 
     def draw_cell(self, position, color=None):
@@ -83,15 +84,11 @@ class GameObject:
         pygame.draw.rect(screen, color or self.body_color, rect)
         pygame.draw.rect(screen, BORDER_COLOR, rect, 1)
 
-    def randomize_position(self, occupied_positions=()):
-        """Перемещает объект в случайную свободную клетку поля."""
-        while True:
-            self.position = (
-                randint(0, GRID_WIDTH - 1) * GRID_SIZE,
-                randint(0, GRID_HEIGHT - 1) * GRID_SIZE,
-            )
-            if self.position not in occupied_positions:
-                break
+    @staticmethod
+    def erase_cell(position):
+        """Затирает одну ячейку поля цветом фона."""
+        rect = pygame.Rect(position, (GRID_SIZE, GRID_SIZE))
+        pygame.draw.rect(screen, BOARD_BACKGROUND_COLOR, rect)
 
     def draw(self):
         """Отрисовывает объект. Переопределяется в дочерних классах."""
@@ -107,6 +104,16 @@ class Apple(GameObject):
         super().__init__(body_color)
         self.randomize_position(occupied_positions)
 
+    def randomize_position(self, occupied_positions=()):
+        """Перемещает объект в случайную свободную клетку поля."""
+        while True:
+            self.position = (
+                randint(0, GRID_WIDTH - 1) * GRID_SIZE,
+                randint(0, GRID_HEIGHT - 1) * GRID_SIZE,
+            )
+            if self.position not in occupied_positions:
+                break
+
     def draw(self):
         """Отрисовывает яблоко на экране."""
         self.draw_cell(self.position)
@@ -119,16 +126,11 @@ class BadFood(Apple):
         super().__init__(body_color, occupied_positions)
 
 
-class Stone(GameObject):
+class Stone(Apple):
     """Камень размером в одну клетку. Столкновение с ним сбрасывает змейку."""
 
     def __init__(self, body_color=STONE_COLOR, occupied_positions=()):
-        super().__init__(body_color)
-        self.randomize_position(occupied_positions)
-
-    def draw(self):
-        """Отрисовывает камень на экране."""
-        self.draw_cell(self.position)
+        super().__init__(body_color, occupied_positions)
 
 
 class Snake(GameObject):
@@ -139,7 +141,8 @@ class Snake(GameObject):
         self.reset()
 
     def reset(self):
-        """Возвращает змейку в начальное состояние."""
+        """Возвращает змейку в начальное состояние и очищает поле."""
+        screen.fill(BOARD_BACKGROUND_COLOR)
         self.length = 1
         self.positions = [self.position]
         self.direction = RIGHT
@@ -157,7 +160,9 @@ class Snake(GameObject):
         if self.length <= 1:
             return
         self.length -= 1
-        self.last = self.positions.pop()
+        # Хвост, срезанный в move(), уже хранится в self.last,
+        # поэтому этот сегмент затираем сразу.
+        self.erase_cell(self.positions.pop())
 
     def get_head_position(self):
         """Возвращает позицию головы змейки."""
@@ -175,19 +180,16 @@ class Snake(GameObject):
             (head_y + dy * GRID_SIZE) % SCREEN_HEIGHT,
         )
         self.positions.insert(0, new_head)
-        if len(self.positions) > self.length:
-            self.last = self.positions.pop()
-        else:
-            self.last = None
+        self.last = (
+            self.positions.pop() if len(self.positions) > self.length else None
+        )
 
     def draw(self):
-        """Отрисовывает змейку и затирает её последний сегмент."""
-        for position in self.positions:
-            self.draw_cell(position)
+        """Отрисовывает голову змейки и затирает её последний сегмент."""
+        self.draw_cell(self.get_head_position())
 
         if self.last:
-            last_rect = pygame.Rect(self.last, (GRID_SIZE, GRID_SIZE))
-            pygame.draw.rect(screen, BOARD_BACKGROUND_COLOR, last_rect)
+            self.erase_cell(self.last)
 
 
 def handle_keys(game_object):
@@ -195,12 +197,12 @@ def handle_keys(game_object):
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             pygame.quit()
-            raise SystemExit
+            sys.exit()
         if event.type != pygame.KEYDOWN:
             continue
         if event.key == pygame.K_ESCAPE:
             pygame.quit()
-            raise SystemExit
+            sys.exit()
         new_direction = KEY_DIRECTIONS.get(event.key)
         if new_direction is None:
             continue
@@ -220,7 +222,11 @@ def load_score_font():
 def draw_score(font, score):
     """Выводит текущий счёт в левом верхнем углу экрана."""
     # Без сглаживания, чтобы пиксели шрифта оставались чёткими.
-    text = font.render(f'SCORE: {score}', False, SCORE_COLOR)
+    # Фон текста и запас пробелов затирают предыдущее значение счёта,
+    # так как экран целиком больше не очищается каждый кадр.
+    text = font.render(
+        f'SCORE: {score:<4}', False, SCORE_COLOR, BOARD_BACKGROUND_COLOR
+    )
     screen.blit(text, (10, 10))
 
 
@@ -312,8 +318,7 @@ def main():
         # Проверка столкновений:
         handle_collisions(snake, apple, bad_food, stones)
 
-        # Отрисовка:
-        screen.fill(BOARD_BACKGROUND_COLOR)
+        # Отрисовка (весь экран очищается только в Snake.reset):
         for stone in stones:
             stone.draw()
         apple.draw()
