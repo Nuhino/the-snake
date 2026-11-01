@@ -1,6 +1,6 @@
+import sys
 from pathlib import Path
 from random import randint
-import sys
 
 import pygame
 
@@ -123,14 +123,18 @@ class BadFood(Apple):
     """«Неправильная» еда, которая укорачивает змейку."""
 
     def __init__(self, body_color=BAD_FOOD_COLOR, occupied_positions=()):
-        super().__init__(body_color, occupied_positions)
+        super().__init__(
+            body_color=body_color, occupied_positions=occupied_positions
+        )
 
 
 class Stone(Apple):
     """Камень размером в одну клетку. Столкновение с ним сбрасывает змейку."""
 
     def __init__(self, body_color=STONE_COLOR, occupied_positions=()):
-        super().__init__(body_color, occupied_positions)
+        super().__init__(
+            body_color=body_color, occupied_positions=occupied_positions
+        )
 
 
 class Snake(GameObject):
